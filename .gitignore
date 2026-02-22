@@ -1,0 +1,34 @@
+# dependencies
+node_modules
+.DS_Store
+
+# next
+.next
+out
+
+# local env files
+.env
+.env*.local
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# prisma
+prisma/dev.db
+prisma/dev.db-journal
+
+# uploads
+uploads/*
+!uploads/.gitkeep
+public/generated/*
+!public/generated/.gitkeep
+
+# build metadata
+*.tsbuildinfo
+
+# tests
+playwright-report
+test-results

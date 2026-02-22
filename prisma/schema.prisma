@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Thread {
+  id         String      @id @default(cuid())
+  title      String
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  messages   Message[]
+  buddyThread BuddyThread?
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  threadId  String
+  role      String
+  content   String
+  model     String?
+  reasoning Boolean  @default(false)
+  search    Boolean  @default(false)
+  images    String?
+  createdAt DateTime @default(now())
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+model BuddyThread {
+  id           String         @id @default(cuid())
+  title        String
+  mainThreadId String?        @unique
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  messages     BuddyMessage[]
+  mainThread   Thread?        @relation(fields: [mainThreadId], references: [id], onDelete: Cascade)
+}
+
+model BuddyMessage {
+  id           String      @id @default(cuid())
+  buddyThreadId String
+  role         String
+  content      String
+  rendered     String?
+  model        String?
+  reasoning    Boolean     @default(false)
+  search       Boolean     @default(false)
+  rawJson      String?
+  resourceRefs String?
+  memoryUpdated Boolean    @default(false)
+  createdAt    DateTime    @default(now())
+  buddyThread  BuddyThread @relation(fields: [buddyThreadId], references: [id], onDelete: Cascade)
+
+  @@index([buddyThreadId, createdAt])
+}
+
+model UserProfile {
+  id               String       @id @default(cuid())
+  displayName      String       @default("Learner")
+  profileText      String?
+  proficiencyScore Int?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  memory           BuddyMemory[]
+}
+
+model BuddyMemory {
+  id            String      @id @default(cuid())
+  userProfileId String
+  summary       String
+  significance  Float       @default(0)
+  createdAt     DateTime    @default(now())
+  userProfile   UserProfile @relation(fields: [userProfileId], references: [id], onDelete: Cascade)
+
+  @@index([userProfileId, createdAt])
+}
+
+model LiteracyModule {
+  id               String         @id
+  title            String
+  proficiencyRange String
+  learningGoals    String
+  gradingSignals   String
+  resourcePaths    String
+  sourcePath       String         @unique
+  updatedAt        DateTime       @updatedAt
+  resources        ResourceLink[]
+}
+
+model ResourceLink {
+  id          String         @id @default(cuid())
+  path        String         @unique
+  title       String
+  description String?
+  moduleId    String?
+  module      LiteracyModule? @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+}

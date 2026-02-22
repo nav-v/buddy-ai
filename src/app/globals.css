@@ -1,0 +1,114 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Hide scrollbar but keep scrollability ── */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+:root {
+  color-scheme: light;
+  --font-ui: Manrope, "Avenir Next", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  font-family: var(--font-ui), sans-serif;
+}
+
+code,
+pre,
+.mono {
+  font-family: var(--font-mono), monospace;
+}
+
+/* ── Custom scrollbar ── */
+.scroll-warm::-webkit-scrollbar {
+  width: 6px;
+}
+
+.scroll-warm::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(154, 112, 71, 0.25);
+}
+
+.scroll-warm::-webkit-scrollbar-thumb:hover {
+  background: rgba(154, 112, 71, 0.4);
+}
+
+.scroll-warm::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── Sidebar scrollbar ── */
+.scroll-sidebar::-webkit-scrollbar {
+  width: 5px;
+}
+
+.scroll-sidebar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(240, 232, 223, 0.2);
+}
+
+.scroll-sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(240, 232, 223, 0.35);
+}
+
+.scroll-sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── Dot indicator pulse ── */
+@keyframes dot-glow {
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.dot-pulse {
+  animation: dot-glow 2s ease-in-out infinite;
+}
+
+/* ── Smooth transitions ── */
+.transition-panel {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ── Badge styles ── */
+.badge-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #5f9778;
+  background: #edf6f0;
+  border-radius: 9999px;
+  padding: 2px 8px 2px 6px;
+}
+
+.badge-done::before {
+  content: "✓";
+  font-size: 0.6rem;
+}
