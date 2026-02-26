@@ -1,14 +1,37 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { env } from "@/lib/env";
+import {
+  generateAnthropicBuddyResponse,
+  generateAnthropicMainChatResponse
+} from "@/lib/llm/adapters/anthropic";
+import {
+  generateGeminiBuddyResponse,
+  generateGeminiMainChatResponse
+} from "@/lib/llm/adapters/gemini";
+import {
+  generateOpenAIBuddyResponse,
+  generateOpenAIMainChatResponse
+} from "@/lib/llm/adapters/openai";
+import {
+  generateOpenRouterBuddyResponse,
+  generateOpenRouterMainChatResponse
+} from "@/lib/llm/adapters/openrouter";
+import type { LlmProviderId } from "@/lib/provider-routing";
+import {
+  ANTHROPIC_MODELS,
+  enabledOssModels,
+  GEMINI_MODELS,
+  inferProviderFromModel,
+  isProviderEnabled,
+  OPENAI_MODELS,
+  OPENROUTER_MODELS,
+  PROVIDER_LABELS,
+  type AdapterModelOption
+} from "@/lib/llm/adapters/registry";
 import { buddyResponseSchema, type BuddyJsonResponse } from "@/lib/schemas";
 
-export type ModelOption = {
-  id: string;
-  label: string;
-  provider: "gemini";
-  supportsVision: boolean;
-};
+export type ModelOption = AdapterModelOption;
 
 export type UploadedImage = {
   fileId: string;
@@ -87,125 +110,10 @@ export type BuddyResult = {
   rawText: string;
   parsed: BuddyJsonResponse;
   renderedMessage: string;
-  resourceRefs: string[];
   highlightControls: HighlightedControl[];
 };
 
-const FALLBACK_MODELS: ModelOption[] = [
-  { id: "gemini-3-flash-preview", label: "Gemini 3 Flash", provider: "gemini", supportsVision: true },
-  { id: "gemini-3-pro-preview", label: "Gemini 3 Pro", provider: "gemini", supportsVision: true },
-  { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash", provider: "gemini", supportsVision: true }
-];
-
-const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-
 const toGeminiContentRole = (role: "user" | "assistant") => (role === "assistant" ? "model" : "user");
-
-const extractText = (response: unknown): string => {
-  const payload = response as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
-  };
-
-  return (
-    payload.candidates?.[0]?.content?.parts
-      ?.filter((part) => part.text && !part.thought)
-      .map((part) => part.text ?? "")
-      .join("\n")
-      .trim() ?? ""
-  );
-};
-
-/**
- * Extracts executable code blocks and their results from a Gemini response
- * and formats them as readable text to append to the main assistant message.
- */
-const extractCodeExecutionParts = (response: unknown): string => {
-  const payload = response as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{
-          executableCode?: { language?: string; code?: string };
-          codeExecutionResult?: { outcome?: string; output?: string };
-          thought?: boolean;
-        }>;
-      };
-    }>;
-  };
-
-  const parts = payload.candidates?.[0]?.content?.parts ?? [];
-  const blocks: string[] = [];
-
-  for (const part of parts) {
-    if (part.thought) continue;
-
-    if (part.executableCode?.code) {
-      const lang = (part.executableCode.language ?? "python").toLowerCase();
-      blocks.push(`\`\`\`${lang}\n${part.executableCode.code.trim()}\n\`\`\``);
-    }
-
-    if (part.codeExecutionResult?.output) {
-      const outcome = part.codeExecutionResult.outcome ?? "";
-      const label = outcome === "OUTCOME_OK" ? "Output" : `Output (${outcome})`;
-      blocks.push(`**${label}:**\n\`\`\`\n${part.codeExecutionResult.output.trim()}\n\`\`\``);
-    }
-  }
-
-  return blocks.join("\n\n");
-};
-
-const extractGeneratedImages = (response: unknown): GeneratedImage[] => {
-  const payload = response as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{
-          inlineData?: { mimeType: string; data: string };
-          thought?: boolean;
-        }>;
-      };
-    }>;
-  };
-
-  return (payload.candidates?.[0]?.content?.parts ?? [])
-    .filter(
-      (part): part is { inlineData: { mimeType: string; data: string }; thought?: boolean } =>
-        !!part.inlineData?.data && !part.thought
-    )
-    .map((part) => ({
-      data: part.inlineData.data,
-      mimeType: part.inlineData.mimeType,
-    }));
-};
-
-const extractUsage = (response: unknown) => {
-  const payload = response as {
-    usageMetadata?: {
-      promptTokenCount?: number;
-      candidatesTokenCount?: number;
-    };
-  };
-
-  return {
-    promptTokens: payload.usageMetadata?.promptTokenCount ?? 0,
-    outputTokens: payload.usageMetadata?.candidatesTokenCount ?? 0
-  };
-};
-
-const extractGroundingChunks = (response: unknown): GroundingChunk[] => {
-  const payload = response as {
-    candidates?: Array<{
-      groundingMetadata?: {
-        groundingChunks?: Array<{
-          web?: { uri?: string; title?: string };
-        }>;
-      };
-    }>;
-  };
-
-  const chunks = payload.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-  return chunks
-    .map((chunk) => ({ url: chunk.web?.uri, title: chunk.web?.title }))
-    .filter((chunk) => chunk.url || chunk.title);
-};
 
 export const parseBuddyJsonResponse = (text: string): BuddyJsonResponse => {
   console.log("\n[Buddy Debug] Raw Response text length:", text.length);
@@ -225,8 +133,6 @@ export const parseBuddyJsonResponse = (text: string): BuddyJsonResponse => {
       advice: "no advice",
       next_step_prompt: "",
       skip_ai_flag: { flagged: false, trigger: null, reason: null },
-      memory_update: { should_update: false, summary: null },
-      resource_paths: [],
       highlight_controls: [],
       reason: "Response was not valid JSON."
     });
@@ -244,34 +150,7 @@ const buildRenderedBuddyMessage = (payload: BuddyJsonResponse) => {
     lines.push(`Next step: ${payload.next_step_prompt}`);
   }
 
-  if (payload.resource_paths.length > 0) {
-    lines.push(`Read next: ${payload.resource_paths.join(", ")}`);
-  }
-
   return lines.join("\n\n");
-};
-
-const makeGeminiRequest = async (
-  model: string,
-  payload: Record<string, unknown>
-): Promise<Record<string, unknown>> => {
-  const response = await fetch(
-    `${GEMINI_BASE_URL}/models/${model}:generateContent?key=${env.geminiApiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(payload)
-    }
-  );
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Gemini request failed (${response.status}): ${text}`);
-  }
-
-  return (await response.json()) as Record<string, unknown>;
 };
 
 const buildMainSystemInstruction = (input: MainChatInput) => {
@@ -400,9 +279,6 @@ const buildLocalBuddyFallback = (input: BuddyInput): BuddyResult => {
   const trivial =
     lower.length < 8 || ["ok", "thanks", "k", "cool", "nice", "yes", "no"].includes(lower);
 
-  const shouldUpdateMemory =
-    /i need|my goal|i want|struggle|stuck|proficiency|learn/i.test(text) && !trivial;
-
   const highlightControls = new Set<HighlightedControl>();
   const ui = input.uiContext;
 
@@ -426,23 +302,11 @@ const buildLocalBuddyFallback = (input: BuddyInput): BuddyResult => {
       ? "What exact claim should I verify using search in your next turn?"
       : "Would you like to enable Search for verification-heavy tasks?";
 
-  const resourcePaths = [
-    "content/literacy/modules/module.template.md",
-    "content/literacy/resources/resources.template.md"
-  ];
-
   const parsed: BuddyJsonResponse = buddyResponseSchema.parse({
     technique: trivial ? "" : "Structured Prompting",
     advice,
     next_step_prompt: nextStepPrompt,
     skip_ai_flag: { flagged: false, trigger: null, reason: null },
-    memory_update: {
-      should_update: shouldUpdateMemory,
-      summary: shouldUpdateMemory
-        ? `User expressed a meaningful change in goals or blockers: \"${text.slice(0, 180)}\"`
-        : null
-    },
-    resource_paths: trivial ? [] : resourcePaths,
     highlight_controls: Array.from(highlightControls),
     reason: "Local buddy fallback used because GEMINI_API_KEY is not set."
   });
@@ -451,7 +315,6 @@ const buildLocalBuddyFallback = (input: BuddyInput): BuddyResult => {
     rawText: JSON.stringify(parsed, null, 2),
     parsed,
     renderedMessage: buildRenderedBuddyMessage(parsed),
-    resourceRefs: parsed.resource_paths,
     highlightControls: parsed.highlight_controls
   };
 };
@@ -657,49 +520,84 @@ export const buildBuddyRequestPayload = (input: BuddyInput): Record<string, unkn
   return requestPayload;
 };
 
+export type ProviderCatalogEntry = {
+  id: LlmProviderId;
+  label: string;
+  enabled: boolean;
+  models: ModelOption[];
+};
+
 export const provider = {
   async listModels(): Promise<ModelOption[]> {
-    return FALLBACK_MODELS;
+    return enabledOssModels();
+  },
+
+  async listProviderCatalog(): Promise<ProviderCatalogEntry[]> {
+    const providers: Array<{ id: LlmProviderId; models: ModelOption[] }> = [
+      { id: "gemini", models: GEMINI_MODELS },
+      { id: "openai", models: OPENAI_MODELS },
+      { id: "openrouter", models: OPENROUTER_MODELS },
+      { id: "anthropic", models: ANTHROPIC_MODELS }
+    ];
+
+    return providers.map((p) => ({
+      id: p.id,
+      label: PROVIDER_LABELS[p.id],
+      enabled: isProviderEnabled(p.id),
+      models: p.models
+    }));
   },
 
   async generateMainChatResponse(input: MainChatInput): Promise<MainChatResult> {
-    if (!env.geminiApiKey) {
-      return buildLocalMainFallback(input);
+    const providerId = inferProviderFromModel(input.model);
+    const mainHelpers = {
+      buildLocalMainFallback,
+      buildMainSystemInstruction
+    };
+
+    if (providerId === "openai") {
+      return generateOpenAIMainChatResponse(input, mainHelpers);
     }
 
-    const effectiveModel = input.imageGeneration ? "gemini-2.5-flash-image" : input.model;
-    const requestPayload = await buildMainChatRequestPayload(input);
-    const raw = await makeGeminiRequest(effectiveModel, requestPayload);
-    const textParts = extractText(raw);
-    const codeExecutionParts = input.codeExecution ? extractCodeExecutionParts(raw) : "";
-    const combinedText = [textParts, codeExecutionParts].filter(Boolean).join("\n\n");
-    const assistantMessage = combinedText || (input.imageGeneration ? "" : "I could not generate a response.");
-    const generatedImages = input.imageGeneration ? extractGeneratedImages(raw) : undefined;
+    if (providerId === "openrouter") {
+      return generateOpenRouterMainChatResponse(input, mainHelpers);
+    }
 
-    return {
-      assistantMessage,
-      usage: extractUsage(raw),
-      groundingChunks: extractGroundingChunks(raw),
-      generatedImages
-    };
+    if (providerId === "anthropic") {
+      return generateAnthropicMainChatResponse(input, mainHelpers);
+    }
+
+    return generateGeminiMainChatResponse(input, {
+      buildLocalMainFallback,
+      buildMainChatRequestPayload
+    });
   },
 
   async generateBuddyResponse(input: BuddyInput): Promise<BuddyResult> {
-    if (!env.geminiApiKey) {
-      return buildLocalBuddyFallback(input);
+    const providerId = inferProviderFromModel(input.model);
+    const buddyHelpers = {
+      buildLocalBuddyFallback,
+      parseBuddyJsonResponse,
+      buildRenderedBuddyMessage
+    };
+
+    if (providerId === "openai") {
+      return generateOpenAIBuddyResponse(input, buddyHelpers);
     }
 
-    const requestPayload = buildBuddyRequestPayload(input);
-    const raw = await makeGeminiRequest(input.model, requestPayload);
-    const rawText = extractText(raw);
-    const parsed = parseBuddyJsonResponse(rawText);
+    if (providerId === "openrouter") {
+      return generateOpenRouterBuddyResponse(input, buddyHelpers);
+    }
 
-    return {
-      rawText,
-      parsed,
-      renderedMessage: buildRenderedBuddyMessage(parsed),
-      resourceRefs: parsed.resource_paths,
-      highlightControls: parsed.highlight_controls
-    };
+    if (providerId === "anthropic") {
+      return generateAnthropicBuddyResponse(input, buddyHelpers);
+    }
+
+    return generateGeminiBuddyResponse(input, {
+      buildLocalBuddyFallback,
+      buildBuddyRequestPayload,
+      parseBuddyJsonResponse,
+      buildRenderedBuddyMessage
+    });
   }
 };

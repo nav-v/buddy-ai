@@ -15,8 +15,6 @@ const processBuddyChatMock = vi.fn(async () => ({
   assistantMessage: { id: "b2" },
   renderedMessage: "Use a specific prompt.",
   rawJson: { advice: "Use a specific prompt." },
-  memoryUpdated: false,
-  resourceRefs: [],
   highlightControls: ["search"]
 }));
 const getBuddyMessagesMock = vi.fn(async () => [{ id: "b1", role: "user", content: "help" }]);

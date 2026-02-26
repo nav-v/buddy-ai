@@ -5,32 +5,34 @@ describe("Buddy JSON parsing", () => {
   it("parses valid JSON payload", () => {
     const payload = parseBuddyJsonResponse(
       JSON.stringify({
+        technique: "Specificity",
         advice: "Use a narrower prompt.",
         next_step_prompt: "State your objective in one sentence.",
-        memory_update: { should_update: true, summary: "User shifted from broad to specific planning." },
-        resource_paths: ["content/literacy/modules/module.template.md"],
+        skip_ai_flag: { flagged: false, trigger: null, reason: null },
+        highlight_controls: ["reasoning"],
         reason: "Specificity improved."
       })
     );
 
     expect(payload.advice).toBe("Use a narrower prompt.");
-    expect(payload.memory_update.should_update).toBe(true);
+    expect(payload.highlight_controls).toEqual(["reasoning"]);
   });
 
   it("falls back safely for invalid JSON", () => {
     const payload = parseBuddyJsonResponse("this is not json");
 
     expect(payload.advice).toBe("no advice");
-    expect(payload.memory_update.should_update).toBe(false);
+    expect(payload.highlight_controls).toEqual([]);
   });
 
   it("accepts explicit no-advice payload", () => {
     const payload = parseBuddyJsonResponse(
       JSON.stringify({
+        technique: "",
         advice: "no advice",
         next_step_prompt: "",
-        memory_update: { should_update: false, summary: null },
-        resource_paths: [],
+        skip_ai_flag: { flagged: false, trigger: null, reason: null },
+        highlight_controls: [],
         reason: "trivial message"
       })
     );

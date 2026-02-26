@@ -6,6 +6,8 @@ export const uiContextSchema = z.object({
   reasoningLevel: z.enum(["off", "standard", "extended"]),
   searchEnabled: z.boolean(),
   deepResearchEnabled: z.boolean(),
+  imageGenerationEnabled: z.boolean().optional(),
+  codeExecutionEnabled: z.boolean().optional(),
   availableTools: z.array(z.string()),
   uploadedImageCount: z.number().int().min(0),
   uploadedFileCount: z.number().int().min(0),
@@ -77,11 +79,6 @@ export const buddyResponseSchema = z.object({
       reason: z.string().nullable().optional()
     })
     .default({ flagged: false, trigger: null, reason: null }),
-  memory_update: z.object({
-    should_update: z.boolean(),
-    summary: z.string().nullable()
-  }),
-  resource_paths: z.array(z.string()),
   highlight_controls: z.array(highlightedControlSchema).default([]),
   reason: z.string()
 });

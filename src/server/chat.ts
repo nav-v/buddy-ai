@@ -10,8 +10,7 @@ import {
 } from "@/lib/schemas";
 import { provider } from "@/lib/llm/provider";
 import { buildBuddyPrompt } from "@/server/prompt";
-import { estimateMemorySignificance, shouldPersistBuddyMemory } from "@/server/memory";
-import { loadLiteracyModules, summarizeModulesForPrompt, syncLiteracyModulesToDb } from "@/server/markdown";
+import { getEffectiveRouteForCapability } from "@/server/provider-routing";
 
 type MessageForProvider = {
   role: "user" | "assistant";
@@ -194,37 +193,6 @@ export const deleteBuddyThread = async (buddyThreadId: string) =>
     where: { id: buddyThreadId }
   });
 
-const getOrCreateDefaultUserProfile = async () => {
-  const existing = await prisma.userProfile.findFirst({
-    orderBy: { createdAt: "asc" },
-    include: {
-      memory: {
-        orderBy: { createdAt: "desc" },
-        take: 8
-      }
-    }
-  });
-
-  if (existing) {
-    return existing;
-  }
-
-  return prisma.userProfile.create({
-    data: {
-      displayName: "Learner",
-      profileText:
-        "Curious learner seeking practical AI literacy through hands-on experimentation and iterative prompting.",
-      proficiencyScore: 50
-    },
-    include: {
-      memory: {
-        orderBy: { createdAt: "desc" },
-        take: 8
-      }
-    }
-  });
-};
-
 const summarizePastBuddyInteractions = async (buddyThreadId: string) => {
   const messages = await prisma.buddyMessage.findMany({
     where: { buddyThreadId },
@@ -284,6 +252,12 @@ export const processMainChat = async (input: unknown) => {
     };
   });
 
+  // Search / Deep Research should use the currently selected chat model and only
+  // change tool availability. We only route image generation to a dedicated model.
+  const effectiveModel = parsed.imageGeneration
+    ? (await getEffectiveRouteForCapability("image_generation")).model || parsed.model
+    : parsed.model;
+
   const userMessage = await prisma.message.create({
     data: {
       threadId: parsed.threadId,
@@ -300,7 +274,7 @@ export const processMainChat = async (input: unknown) => {
   });
 
   const llmResult = await provider.generateMainChatResponse({
-    model: parsed.model,
+    model: effectiveModel,
     reasoning: parsed.reasoning,
     reasoningLevel: parsed.reasoningLevel,
     search: parsed.search,
@@ -403,10 +377,6 @@ const renderBuddyForUi = (payload: BuddyJsonResponse) => {
     chunks.push(`Try this next: ${payload.next_step_prompt}`);
   }
 
-  if (payload.resource_paths.length > 0) {
-    chunks.push(`Resources: ${payload.resource_paths.join(", ")}`);
-  }
-
   if (payload.highlight_controls.length > 0) {
     chunks.push(`Suggested controls: ${payload.highlight_controls.join(", ")}`);
   }
@@ -442,10 +412,6 @@ export const processBuddyChat = async (input: unknown) => {
     }
   });
 
-  const modules = await loadLiteracyModules();
-  await syncLiteracyModulesToDb(modules);
-
-  const profile = await getOrCreateDefaultUserProfile();
   const uiContextSummary = JSON.stringify(
     {
       model: parsed.uiContext?.selectedModel ?? parsed.model,
@@ -453,6 +419,8 @@ export const processBuddyChat = async (input: unknown) => {
       reasoningLevel: parsed.uiContext?.reasoningLevel ?? parsed.reasoningLevel,
       searchEnabled: parsed.uiContext?.searchEnabled ?? parsed.search,
       deepResearchEnabled: parsed.uiContext?.deepResearchEnabled ?? parsed.deepResearch,
+      imageGenerationEnabled: parsed.uiContext?.imageGenerationEnabled ?? false,
+      codeExecutionEnabled: parsed.uiContext?.codeExecutionEnabled ?? false,
       uploadedImageCount: parsed.uiContext?.uploadedImageCount ?? 0,
       uploadedFileCount: parsed.uiContext?.uploadedFileCount ?? 0,
       availableTools: parsed.uiContext?.availableTools ?? [],
@@ -463,17 +431,12 @@ export const processBuddyChat = async (input: unknown) => {
   );
 
   const prompt = await buildBuddyPrompt({
-    profile:
-      (profile.profileText ?? "").slice(0, 200) ||
-      "Learner profile unknown; infer conservatively and prioritize practical help.",
-    proficiencyScore: profile.proficiencyScore,
-    curriculumSummary: summarizeModulesForPrompt(modules),
     pastInteractions: await summarizePastBuddyInteractions(parsed.buddyThreadId),
     uiContextSummary
   });
 
   const llmResult = await provider.generateBuddyResponse({
-    model: parsed.model,
+    model: (await getEffectiveRouteForCapability("buddy_chat")).model || parsed.model,
     reasoning: parsed.reasoning,
     reasoningLevel: parsed.reasoningLevel,
     search: parsed.search,
@@ -483,18 +446,6 @@ export const processBuddyChat = async (input: unknown) => {
     systemPrompt: prompt,
     uiContext: parsed.uiContext
   });
-
-  const memoryShouldPersist = shouldPersistBuddyMemory(llmResult.parsed);
-
-  if (memoryShouldPersist && llmResult.parsed.memory_update.summary) {
-    await prisma.buddyMemory.create({
-      data: {
-        userProfileId: profile.id,
-        summary: llmResult.parsed.memory_update.summary,
-        significance: estimateMemorySignificance(llmResult.parsed.memory_update.summary)
-      }
-    });
-  }
 
   const rendered = renderBuddyForUi(llmResult.parsed);
 
@@ -507,9 +458,7 @@ export const processBuddyChat = async (input: unknown) => {
       model: parsed.model,
       reasoning: parsed.reasoning,
       search: parsed.search,
-      rawJson: JSON.stringify(llmResult.parsed),
-      resourceRefs: JSON.stringify(llmResult.resourceRefs),
-      memoryUpdated: memoryShouldPersist
+      rawJson: JSON.stringify(llmResult.parsed)
     }
   });
 
@@ -528,8 +477,6 @@ export const processBuddyChat = async (input: unknown) => {
     assistantMessage,
     renderedMessage: rendered,
     rawJson: llmResult.parsed,
-    memoryUpdated: memoryShouldPersist,
-    resourceRefs: llmResult.resourceRefs,
     highlightControls: llmResult.highlightControls
   };
 };

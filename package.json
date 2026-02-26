@@ -1,5 +1,5 @@
 {
-  "name": "ai-tutor-chatbot",
+  "name": "buddy-ai",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -9,6 +9,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "prisma:generate": "prisma generate",
+    "setup": "npm run prisma:generate && npm run prisma:push",
     "prisma:migrate": "prisma migrate dev",
     "prisma:push": "prisma db push",
     "test": "vitest run",
@@ -19,6 +20,7 @@
     "@prisma/client": "^5.20.0",
     "gray-matter": "^4.0.3",
     "next": "15.0.0",
+    "ogl": "^1.0.11",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-markdown": "^10.1.0",

@@ -10,8 +10,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       renderedMessage: result.renderedMessage,
       rawJson: result.rawJson,
-      memoryUpdated: result.memoryUpdated,
-      resourceRefs: result.resourceRefs,
       highlightControls: result.highlightControls,
       messageId: result.assistantMessage.id,
       messages

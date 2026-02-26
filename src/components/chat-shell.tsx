@@ -4,13 +4,13 @@ import React, { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn, formatTime } from "@/lib/utils";
+import { VoiceOrb } from "@/components/voice-orb";
 import {
   IconBrain,
   IconPlus,
   IconSearch,
   IconSend,
   IconSettings,
-  IconSpark,
   IconThread
 } from "@/components/icons";
 
@@ -25,11 +25,6 @@ const BUDDY_PRESETS: BuddyPreset[] = [
     id: "default",
     label: "Buddy",
     description: "Prompt engineering coach"
-  },
-  {
-    id: "custom",
-    label: "Custom",
-    description: "Configure via Skills"
   }
 ];
 
@@ -75,7 +70,6 @@ type ParsedBuddyJson = {
     reason: string | null;
   };
   highlight_controls?: string[];
-  resource_paths?: string[];
 };
 
 const parseBuddyRawJson = (raw: string | null): ParsedBuddyJson | null => {
@@ -90,7 +84,7 @@ const parseBuddyRawJson = (raw: string | null): ParsedBuddyJson | null => {
 type ModelOption = {
   id: string;
   label: string;
-  provider: "gemini";
+  provider: "gemini" | "openai" | "openrouter" | "anthropic";
   supportsVision: boolean;
 };
 
@@ -129,7 +123,7 @@ export function ChatShell() {
   const [buddyMessages, setBuddyMessages] = useState<BuddyMessage[]>([]);
 
   const [models, setModels] = useState<ModelOption[]>([]);
-  const [model, setModel] = useState("gemini-3-flash-preview");
+  const [model, setModel] = useState("gemini-2.5-flash");
   const [reasoningLevel, setReasoningLevel] = useState<"off" | "standard" | "extended">("off");
   const reasoning = reasoningLevel !== "off";
   const [search, setSearch] = useState(false);
@@ -140,18 +134,12 @@ export function ChatShell() {
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
-  const buddyVideoRef = useRef<HTMLVideoElement>(null);
+  const [isBuddyActive, setIsBuddyActive] = useState(false);
   const lastBuddyMessageRef = useRef<HTMLDivElement>(null);
 
-  const [activeBuddyPresetIndex, setActiveBuddyPresetIndex] = useState(0);
-  const activeBuddyPreset = BUDDY_PRESETS[activeBuddyPresetIndex];
-  const cycleBuddyPreset = (direction: 1 | -1) => {
-    setActiveBuddyPresetIndex((prev) => {
-      const next = prev + direction;
-      if (next < 0) return BUDDY_PRESETS.length - 1;
-      if (next >= BUDDY_PRESETS.length) return 0;
-      return next;
-    });
+  const activeBuddyPreset = BUDDY_PRESETS[0];
+  const cycleBuddyPreset = (_direction: 1 | -1) => {
+    // Single Buddy identity for now; keep the handler no-op until multiple personas return.
   };
 
   const [mainDraft, setMainDraft] = useState("");
@@ -164,30 +152,24 @@ export function ChatShell() {
   const [hoveredControl, setHoveredControl] = useState<HighlightedControl | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  /* Play buddy orb when thinking or new message arrives, otherwise pause at frame 1 */
+  /* Pulse the buddy orb while thinking and briefly when a new buddy message lands */
   const prevBuddyCountRef = useRef(0);
 
   useEffect(() => {
-    const vid = buddyVideoRef.current;
-    if (!vid) return;
-
     if (pendingBuddy) {
-      // Play continuously while thinking
-      void vid.play();
+      setIsBuddyActive(true);
     } else {
-      // Check if a new message just arrived
       const newCount = buddyMessages.length;
       if (newCount > prevBuddyCountRef.current && prevBuddyCountRef.current > 0) {
-        // Play briefly for the new message, then pause
-        void vid.play();
+        setIsBuddyActive(true);
         const timer = setTimeout(() => {
-          vid.pause();
+          setIsBuddyActive(false);
         }, 2000);
         prevBuddyCountRef.current = newCount;
         return () => clearTimeout(timer);
       }
       prevBuddyCountRef.current = newCount;
-      vid.pause();
+      setIsBuddyActive(false);
     }
   }, [pendingBuddy, buddyMessages.length]);
 
@@ -333,16 +315,32 @@ export function ChatShell() {
       try {
         const [threadPayload, modelPayload] = await Promise.all([
           fetchJson<{ threads: MainThread[] }>("/api/threads"),
-          fetchJson<{ models: ModelOption[] }>("/api/models")
+          fetchJson<{
+            models: ModelOption[];
+            routing?: {
+              capabilities?: {
+                main_chat?: { provider: ModelOption["provider"]; model: string };
+              };
+            };
+          }>("/api/models")
         ]);
 
-        setModels(modelPayload.models);
-        if (modelPayload.models.length > 0) {
+        const mainChatProvider = modelPayload.routing?.capabilities?.main_chat?.provider;
+        const routedMainModel = modelPayload.routing?.capabilities?.main_chat?.model;
+        const visibleModels = mainChatProvider
+          ? modelPayload.models.filter((entry) => entry.provider === mainChatProvider)
+          : modelPayload.models;
+
+        setModels(visibleModels);
+        if (visibleModels.length > 0) {
           setModel((previous) => {
-            if (modelPayload.models.some((entry) => entry.id === previous)) {
+            if (visibleModels.some((entry) => entry.id === previous)) {
               return previous;
             }
-            return modelPayload.models[0].id;
+            if (routedMainModel && visibleModels.some((entry) => entry.id === routedMainModel)) {
+              return routedMainModel;
+            }
+            return visibleModels[0].id;
           });
         }
 
@@ -375,7 +373,7 @@ export function ChatShell() {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem("ai_tutor_prefs");
+      const raw = localStorage.getItem("buddy_ai_prefs") ?? localStorage.getItem("ai_tutor_prefs");
       if (!raw) return;
 
       const parsed = JSON.parse(raw) as {
@@ -398,7 +396,7 @@ export function ChatShell() {
 
   useEffect(() => {
     localStorage.setItem(
-      "ai_tutor_prefs",
+      "buddy_ai_prefs",
       JSON.stringify({ model, reasoningLevel, search, deepResearch, codeExecution })
     );
   }, [model, reasoningLevel, search, deepResearch, codeExecution]);
@@ -738,7 +736,7 @@ export function ChatShell() {
   };
 
   return (
-    <div className="flex h-screen w-full bg-[#EBE7E0] font-[family-name:var(--font-ui)] overflow-hidden">
+    <div className="flex h-app min-h-0 w-full bg-[#EBE7E0] font-[family-name:var(--font-ui)] overflow-hidden">
 
       {/* ── Left Sidebar Overlay for Mobile ── */}
       {isSidebarOpen && (
@@ -751,7 +749,7 @@ export function ChatShell() {
       {/* ── Left Sidebar ── */}
       <aside
         className={cn(
-          "no-scrollbar flex w-[260px] shrink-0 flex-col overflow-y-auto bg-[#EBE7E0] p-4 text-[13px] text-[#554A40]",
+          "no-scrollbar flex w-[260px] shrink-0 flex-col overflow-y-auto bg-[#EBE7E0] px-4 pt-[calc(var(--safe-top)+1rem)] pb-[calc(var(--safe-bottom)+1rem)] text-[13px] text-[#554A40] md:p-4",
           "fixed inset-y-0 left-0 z-50 transform transition-transform duration-300 ease-in-out md:relative md:translate-x-0 shadow-2xl md:shadow-none",
           isSidebarOpen ? "translate-x-0" : "-translate-x-full"
         )}
@@ -761,7 +759,7 @@ export function ChatShell() {
           <div className="flex h-7 w-7 items-center justify-center rounded bg-[#C49B76] text-white shadow-sm font-semibold">
             A
           </div>
-          <p className="text-[14px] font-semibold text-[#302B25]">AI Tutor</p>
+          <p className="text-[14px] font-semibold text-[#302B25]">buddy.ai</p>
         </div>
 
         {/* New Thread Button */}
@@ -772,14 +770,6 @@ export function ChatShell() {
           >
             <IconPlus className="h-4 w-4" />
             New thread
-          </button>
-        </div>
-
-        {/* Skills */}
-        <div className="mb-6 pl-1 pr-1">
-          <button className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 font-medium text-[#554A40] transition hover:bg-[#DFDCD5] hover:text-[#302B25]">
-            <IconSpark className="h-[15px] w-[15px]" />
-            Skills
           </button>
         </div>
 
@@ -835,7 +825,12 @@ export function ChatShell() {
 
         {/* Settings */}
         <div className="mt-4 border-t border-[#DFDCD5]/60 pt-3 pl-1 pr-1 pb-1">
-          <button className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 font-medium text-[#554A40] transition hover:bg-[#DFDCD5] hover:text-[#302B25]">
+          <button
+            onClick={() => {
+              window.location.href = "/settings";
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 font-medium text-[#554A40] transition hover:bg-[#DFDCD5] hover:text-[#302B25]"
+          >
             <IconSettings className="h-4 w-4" />
             Settings
           </button>
@@ -844,7 +839,7 @@ export function ChatShell() {
 
       {/* ── Main Content Area ── */}
       <main
-        className="relative flex min-w-0 flex-1 flex-col bg-[#FAF9F6] border-x border-[#DFDCD5]"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-x border-[#DFDCD5] bg-[#FAF9F6]"
         onDragOver={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -886,7 +881,7 @@ export function ChatShell() {
           </div>
         )}
         {/* Top Navbar */}
-        <div className="flex items-end justify-between px-4 md:px-8 pt-6 pb-0 border-b border-[#DFDCD5]">
+        <div className="flex items-end justify-between border-b border-[#DFDCD5] px-4 md:px-8 pt-[calc(var(--safe-top)+0.75rem)] md:pt-6 pb-0">
           <div className="flex gap-3 md:gap-4 items-center">
             <button
               onClick={() => setIsSidebarOpen(true)}
@@ -933,7 +928,7 @@ export function ChatShell() {
         </div>
 
         {/* Messages area */}
-        <div className="scroll-warm flex-1 overflow-y-auto px-6 py-6 pb-40">
+        <div className="scroll-warm min-h-0 flex-1 overflow-y-auto px-3 md:px-6 py-4 md:py-6 pb-40">
           <div className="mx-auto max-w-[800px] space-y-4">
             {loading && (
               <div className="flex items-center justify-center py-[20vh] text-[#8C8379] text-sm">Loading…</div>
@@ -1121,8 +1116,8 @@ export function ChatShell() {
         />
 
         {/* Floating Input Toolbar */}
-        <div className="absolute bottom-0 left-0 right-0 z-10 mx-auto w-full max-w-[848px] px-6">
-          <div className="bg-gradient-to-t from-[#FAF9F6] via-[#FAF9F6] to-transparent pt-12 pb-6">
+        <div className="absolute bottom-0 left-0 right-0 z-10 mx-auto w-full max-w-[848px] px-3 md:px-6">
+          <div className="bg-gradient-to-t from-[#FAF9F6] via-[#FAF9F6] to-transparent pt-4 md:pt-10 pb-[calc(var(--safe-bottom)+0.75rem)] md:pb-6">
             <div className="w-full">
               <div
                 className={cn(
@@ -1163,7 +1158,7 @@ export function ChatShell() {
                 <textarea
                   value={mainDraft}
                   onChange={(e) => setMainDraft(e.target.value)}
-                  className="block w-full resize-none bg-transparent px-4 pt-3 pb-2 text-[14px] text-[#302B25] outline-none placeholder:text-[#8C8379]"
+                  className="block w-full resize-none bg-transparent px-5 md:px-4 pt-4 md:pt-3 pb-2 text-[16px] md:text-[14px] text-[#302B25] outline-none placeholder:text-[#8C8379]"
                   rows={1}
                   placeholder={pending ? "Working..." : "Ask anything"}
                   onKeyDown={(e) => {
@@ -1175,7 +1170,7 @@ export function ChatShell() {
                 />
 
                 {/* Bottom toolbar row */}
-                <div className="flex items-center justify-between px-3 pb-2 pt-1">
+                <div className="flex items-center justify-between px-4 md:px-3 pb-3 md:pb-2 pt-1">
                   {/* Left: action buttons */}
                   <div className="flex items-center gap-1">
                     <div className="relative" ref={plusMenuRef}>
@@ -1393,42 +1388,41 @@ export function ChatShell() {
       <aside className="no-scrollbar hidden w-[270px] shrink-0 flex-col bg-[#EBE7E0] lg:flex relative">
 
         {/* ── Top: Buddy Orb with Selector ── */}
-        <div className="flex shrink-0 flex-col items-center justify-start pt-2">
+        <div className="flex shrink-0 flex-col items-center justify-start pt-6">
           <div className="relative flex items-center justify-center w-full">
             {/* Left arrow */}
-            <button
-              onClick={() => cycleBuddyPreset(-1)}
-              className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/60 text-[#8C8379] shadow-sm backdrop-blur-sm transition hover:bg-white hover:text-[#302B25]"
-              title="Previous buddy"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-            </button>
+            {BUDDY_PRESETS.length > 1 ? (
+              <button
+                onClick={() => cycleBuddyPreset(-1)}
+                className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/60 text-[#8C8379] shadow-sm backdrop-blur-sm transition hover:bg-white hover:text-[#302B25]"
+                title="Previous buddy"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+              </button>
+            ) : null}
 
-            <div className="relative h-[260px] w-[260px] overflow-hidden -mt-6">
-              <video
-                ref={buddyVideoRef}
-                src="/buddy.mp4"
-                loop
-                muted
-                playsInline
-                className="h-full w-full object-contain"
-                style={{ mixBlendMode: "multiply" }}
+            <div className="relative h-[112px] w-[112px] overflow-visible rounded-full mt-2">
+              <VoiceOrb
+                isThinking={isBuddyActive}
+                className="block h-full w-full scale-110 object-cover"
               />
             </div>
 
             {/* Right arrow */}
-            <button
-              onClick={() => cycleBuddyPreset(1)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/60 text-[#8C8379] shadow-sm backdrop-blur-sm transition hover:bg-white hover:text-[#302B25]"
-              title="Next buddy"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-            </button>
+            {BUDDY_PRESETS.length > 1 ? (
+              <button
+                onClick={() => cycleBuddyPreset(1)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/60 text-[#8C8379] shadow-sm backdrop-blur-sm transition hover:bg-white hover:text-[#302B25]"
+                title="Next buddy"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+              </button>
+            ) : null}
           </div>
-          <p className="-mt-10 mb-0.5 text-[10px] font-bold tracking-[0.15em] text-[#8C8379]/80 uppercase">
+          <p className="mt-4 mb-1 text-[10px] font-bold tracking-[0.15em] text-[#8C8379]/80 uppercase">
             {pendingBuddy ? "Thinking…" : activeBuddyPreset.label}
           </p>
-          <p className="mb-2 text-[9px] text-[#8C8379]/60">
+          <p className="mb-4 text-[9px] text-[#8C8379]/60">
             {activeBuddyPreset.description}
           </p>
         </div>
@@ -1438,7 +1432,7 @@ export function ChatShell() {
           {/* Top fade gradient to blend scrolled messages */}
           <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-[#EBE7E0] to-transparent z-10 pointer-events-none" />
 
-          <div className="flex-1 overflow-y-auto scroll-warm px-3 pb-4 pt-12 space-y-3 relative z-0">
+          <div className="flex-1 overflow-y-auto scroll-warm px-3 pb-4 pt-10 space-y-3 relative z-0">
             {/* Show intro card when no messages yet */}
             {buddyMessages.length === 0 && (
               <div className="rounded-xl border border-[#DFDCD5] bg-white px-3 py-2.5 shadow-sm">

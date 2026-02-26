@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getBuddyMessages } from "@/server/chat";
 
 export async function GET(
-  _request: Request,
+  _request: NextRequest,
   context: { params: Promise<{ threadId: string }> }
 ) {
   const { threadId } = await context.params;

@@ -1,108 +1,90 @@
-# AI Tutor Chatbot
+# buddy.ai
 
-Three-pane AI chatbot with a fixed Buddy tutor panel for AI literacy coaching.
+A local-first, open-source AI chat app with a built-in coaching layer. Buddy watches your prompts and gives you real-time feedback on how to use AI more effectively — better prompts, smarter tool choices, and actual fluency instead of copy-paste.
 
-## Features
-- Screenshot-matched warm neutral layout and UI density.
-- Left pane with `Skills` and `Threads`.
-- Main composer with `Reasoning`, `Model`, `Search`, and `+` image upload.
-- `+` drop-up tools menu with `Upload file`, `Upload photo`, and `Deep research mode`.
-- Fixed right Buddy pane with:
-  - large circular avatar,
-  - pinned latest Buddy message,
-  - scrollable full Buddy chat history,
-  - Buddy input for sending messages.
-- Buddy is scoped 1:1 to each main chat thread (not shared globally across threads).
-- Main chat response pipeline is Buddy-first: Buddy processes the turn before the main assistant response is returned.
-- Buddy receives live UI context (selected model, reasoning/search/deep-research state, uploads, recent control actions).
-- Buddy can return `highlight_controls` to visually emphasize relevant controls in the main composer.
-- Gemini-first model adapter with structured Buddy JSON contract.
-- Markdown curriculum pack in `content/literacy` for drop-in replacement.
-- SQLite local persistence with Prisma.
-- Optional auth toggle (`AUTH_MODE=required`) for hosted deployments.
+## Key Features
 
-## Stack
-- Next.js (App Router, TypeScript)
-- Tailwind CSS
-- Prisma + SQLite
-- Zod
+- **Three-pane UI** — main chat + Buddy coaching panel, scoped per thread
+- **Multi-provider** — Gemini, OpenAI, Anthropic, and OpenRouter out of the box
+- **Tool controls** — model picker, reasoning, search, deep research, uploads, image generation, code execution
+- **Provider routing** — configure which provider powers each capability in `/settings`
+- **Buddy prompt customization** — edit `src/server/prompts/buddy-system.prompt.md` to change how Buddy coaches
+- **Local-first** — SQLite database, no auth required, your data stays on your machine
 
-## Quick Start (Local)
-1. Install dependencies:
+## Quick Start
+
 ```bash
+# 1. Install dependencies
 npm install
-```
-2. Copy environment file:
-```bash
+
+# 2. Create your env file
 cp .env.example .env
-```
-3. Set required values in `.env`:
-- `DATABASE_URL="file:./dev.db"`
-- `GEMINI_API_KEY="<your_key>"` (optional for mock fallback)
-4. Generate Prisma client:
-```bash
-npm run prisma:generate
-```
-5. Create tables:
-```bash
-npm run prisma:push
-```
-6. Start app:
-```bash
+
+# 3. Add at least one provider API key to .env
+#    (providers without keys are disabled in /settings)
+
+# 4. Set up the database
+npm run setup
+
+# 5. Start the app
 npm run dev
 ```
 
-## Docker
-1. Create `.env` from `.env.example`.
-2. Run:
+Open [http://localhost:3000](http://localhost:3000)
+
+### Docker
+
 ```bash
+cp .env.example .env
+# Add your API keys to .env
 docker compose up --build
 ```
-3. Open `http://localhost:3000`.
 
-## Vercel Deployment
-1. Import this repository into Vercel.
-2. Set environment variables from `.env.example`.
-3. For public non-technical users, keep `AUTH_MODE=optional`.
-4. For protected deployments, set:
-- `AUTH_MODE=required`
-- `AUTH_SHARED_PASSWORD=<secure value>`
+## Environment Variables
 
-## API Endpoints
-- `POST /api/chat/main`
-- `POST /api/chat/buddy`
-- `GET|POST /api/threads`
-- `PATCH|DELETE /api/threads/[threadId]`
-- `GET /api/threads/[threadId]/buddy`
-- `GET|POST /api/buddy/threads`
-- `PATCH|DELETE /api/buddy/threads/[threadId]`
-- `POST /api/upload/image`
-- `GET /api/models`
-- `GET /api/literacy/modules`
+See `.env.example` for the full list. The essentials:
 
-## Buddy Prompt + Markdown
-- Prompt template: `src/server/prompts/buddy-system.prompt.md`
-- Markdown scaffolding: `content/literacy/*`
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `GEMINI_API_KEY` | At least one provider key | Google Gemini API key |
+| `OPENAI_API_KEY` | | OpenAI API key |
+| `ANTHROPIC_API_KEY` | | Anthropic API key |
+| `OPENROUTER_API_KEY` | | OpenRouter API key |
+| `DATABASE_URL` | No | SQLite path (defaults to `file:./dev.db`) |
+| `GEMINI_MODEL_DEFAULT` | No | Default Gemini model |
+| `NEXT_PUBLIC_APP_NAME` | No | App display name |
 
-To customize curriculum, replace module/resource markdown files while keeping frontmatter keys:
-- `id`
-- `title`
-- `proficiency_range`
-- `learning_goals`
-- `grading_signals`
-- `resource_paths`
+## Documentation
+
+- [Local Setup](docs/LOCAL_SETUP.md)
+- [Provider Routing](docs/PROVIDER_ROUTING.md)
+- [Buddy Prompt Customization](docs/BUDDY_PROMPT_CUSTOMIZATION.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
+
+## Privacy
+
+All data stays on your machine:
+
+- Database: `prisma/dev.db`
+- Uploads: `uploads/`
+- Generated images: `public/generated/`
+
+These paths are in `.gitignore` by default.
 
 ## Testing
-- Unit + integration:
+
 ```bash
+npm run typecheck
 npm test
 ```
-- E2E:
+
+E2E (Playwright):
+
 ```bash
 npm run test:e2e
 ```
 
-## Notes
-- If `GEMINI_API_KEY` is unset, model calls use local fallback logic so chat and Buddy remain usable.
-- Uploaded files are written under `uploads/`.
-- Main chat accepts both image and non-image attachments; non-image attachments are passed as file context hints.
+## License
+
+[MIT](LICENSE)
