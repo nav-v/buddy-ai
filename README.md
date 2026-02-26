@@ -1,6 +1,17 @@
-# buddy.ai
+<p align="center">
+  <img src="logo_v2.png" alt="buddy.ai" width="80" />
+</p>
 
-A local-first, open-source AI chat app with a built-in coaching layer. Buddy watches your prompts and gives you real-time feedback on how to use AI more effectively — better prompts, smarter tool choices, and actual fluency instead of copy-paste.
+<h1 align="center">buddy.ai</h1>
+
+<p align="center">
+  A local-first, open-source AI chat app with a built-in coaching layer.<br/>
+  Buddy watches your prompts and gives you real-time feedback on how to use AI more effectively — better prompts, smarter tool choices, and actual fluency instead of copy-paste.
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/buddy-coaching.png" alt="Buddy coaching on prompt structure" width="800" />
+</p>
 
 ## Key Features
 
@@ -10,6 +21,18 @@ A local-first, open-source AI chat app with a built-in coaching layer. Buddy wat
 - **Provider routing** — configure which provider powers each capability in `/settings`
 - **Buddy prompt customization** — edit `src/server/prompts/buddy-system.prompt.md` to change how Buddy coaches
 - **Local-first** — SQLite database, no auth required, your data stays on your machine
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/buddy-caution.png" alt="Buddy flagging when AI might not be the right tool" width="400" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/buddy-research.png" alt="Buddy suggesting multi-step research approach" width="400" />
+</p>
+
+<p align="center">
+  <em>Left: Buddy flags when you should exercise caution with AI. Right: Buddy suggests a multi-step research approach with search.</em>
+</p>
 
 ## Quick Start
 
